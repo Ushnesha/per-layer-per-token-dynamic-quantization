@@ -1,0 +1,20 @@
+{
+  "Passkey": {
+    "prompts": 60,
+    "average_prompt_tokens": 4608.0,
+    "prompt_processing_ms": 369.6755177651842,
+    "prompt_profiling_ms": 4.927197750657797,
+    "prompt_profiling_us_per_token": 1.0995754855295239,
+    "decode_ms_per_token": 74.87925996900432,
+    "profiling_ms_per_generated_token": 2.7147885122232953
+  },
+  "HotpotQA": {
+    "prompts": 50,
+    "average_prompt_tokens": 6928.78,
+    "prompt_processing_ms": 563.8378903269768,
+    "prompt_profiling_ms": 6.883199978619814,
+    "prompt_profiling_us_per_token": 1.0119703928412584,
+    "decode_ms_per_token": 80.07178157238708,
+    "profiling_ms_per_generated_token": 2.692830631040916
+  }
+}
