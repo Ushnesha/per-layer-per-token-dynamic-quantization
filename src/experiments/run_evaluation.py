@@ -38,8 +38,8 @@ def run(args):
     for i, method in enumerate(methods):
         bits = bits_list[i] if i < len(bits_list) else 16
 
-        quant_config = QuantConfig(method=method, bits=bits)
-        eval_config = EvalConfig()
+        quant_config = QuantConfig(method=method, bits=bits, name=getattr(args, "name", None))
+        eval_config = EvalConfig(tasks=args.tasks) if getattr(args, "tasks", None) else EvalConfig()
 
         # Determine model path
         if method == "fp16":

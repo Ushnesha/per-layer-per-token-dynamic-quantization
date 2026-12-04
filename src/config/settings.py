@@ -55,6 +55,11 @@ SMOOTHQUANT_ALPHA = 0.8
 # Perplexity: WikiText-2 test, non-overlapping windows over the full split.
 PPL_SEQ_LEN = 2048
 
+# ── Sensitivity profiling (per-layer mixed precision) ──────────────────────
+SENSITIVITY_DIR = RESULTS_DIR / "sensitivity"
+SENSITIVITY_CALIB_SAMPLES = 32  # blocks for the cheap one-pass signal
+SENSITIVITY_REF_SAMPLES = 8     # blocks for the per-unit end-to-end KL reference
+
 # ── Evaluation configuration ───────────────────────────────────────────────
 EVAL_TASKS = ["hellaswag"]
 LM_EVAL_NUM_FEWSHOT = 0
@@ -70,27 +75,39 @@ VLLM_GPU_MEMORY_UTILIZATION = 0.85
 AWQ_OUTPUT_BASE = MODELS_DIR / "awq"
 GPTQ_OUTPUT_BASE = MODELS_DIR / "gptq"
 SMOOTHQUANT_OUTPUT_BASE = MODELS_DIR / "smoothquant"
+MIXED_OUTPUT_BASE = MODELS_DIR / "mixed"
+MIXED_AWQ_OUTPUT_BASE = MIXED_OUTPUT_BASE / "awq"  # under models/mixed, which lives on /scratch
+MIXED_METHODS = ("mixed", "mixed-awq")
 
 # ── Dataclasses ────────────────────────────────────────────────────────────
 @dataclass
 class QuantConfig:
     """Configuration for a single quantization run."""
-    method: str  # "fp16" | "awq" | "gptq" | "smoothquant"
-    bits: int = 16  # 16 for FP16, 8 for INT8, 4 for INT4
+    method: str  # "fp16" | "awq" | "gptq" | "smoothquant" | "mixed" | "mixed-awq"
+    bits: int = 16  # 16 for FP16, 8 for INT8, 4 for INT4 (base bits for mixed)
     group_size: int = GROUP_SIZE
     zero_point: bool = True
     version: str = "gemm"  # AWQ format: "gemm" | "gemv"
     sym: bool = True  # Symmetric quantization (GPTQ)
+    name: Optional[str] = None  # allocation name (mixed only)
 
     @property
     def label(self) -> str:
         if self.method == "fp16":
             return "fp16"
+        if self.method == "mixed":
+            return f"MIXED-{self.name}"
+        if self.method == "mixed-awq":
+            return f"MIXED-AWQ-{self.name}"
         suffix = "a16" if self.method in ("awq", "gptq") else "a8"
         return f"{self.method.upper()}-w{self.bits}{suffix}"
 
     @property
     def output_dir(self) -> Path:
+        if self.method == "mixed":
+            return MIXED_OUTPUT_BASE / f"llama3-8b-instruct-{self.name}"
+        if self.method == "mixed-awq":
+            return MIXED_AWQ_OUTPUT_BASE / f"llama3-8b-instruct-{self.name}"
         base = {
             "awq": AWQ_OUTPUT_BASE,
             "gptq": GPTQ_OUTPUT_BASE,

@@ -27,6 +27,7 @@ from transformers import AutoTokenizer
 
 from src.config.settings import (
     DEFAULT_MODEL_PATH, CALIBRATION_NUM_SAMPLES, CALIBRATION_SEQ_LEN, CALIBRATION_SOURCE, GROUP_SIZE, SEED,
+    MIXED_METHODS,
 )
 from src.baselines.base_quantizer import QuantizerFactory
 from src.utils.data_loader import get_calibration_data
@@ -49,6 +50,36 @@ def run(args):
             logger.info(f"Quantizing: {method.upper()} W{bits}A{act_bits}")
             logger.info(f"{'='*60}")
 
+            # Mixed precision: base bits plus per-unit overrides
+            extra = {}
+            if method in MIXED_METHODS and getattr(args, "budget", None):
+                from src.adaptive.allocator import Allocator, overrides
+                if args.signal in ("random", "position"):
+                    # Sensitivity-free control at the same budget
+                    allocator = Allocator()
+                    allocation = allocator.solve_by_order(args.budget, allocator.control_order(args.signal, args.seed))
+                    tag = f"rand{args.seed}" if args.signal == "random" else "pos"
+                    meta = {"signal": args.signal, "seed": args.seed}
+                else:
+                    # Sensitivity-guided: solve the allocation for a weight-storage budget
+                    allocator = Allocator(signal=args.signal, metric=args.metric)
+                    allocation = allocator.solve(args.budget)
+                    tag = f"{args.signal[:3]}-{args.metric}"
+                    meta = {"signal": args.signal, "metric": args.metric}
+                args.name = args.name or f"{tag}-{args.budget:.2f}"
+                # Predicted reference KL for every allocation, so all variants are comparable
+                reference = allocator if args.signal == "reference" else Allocator()
+                extra = {"name": args.name, "assignments": overrides(allocation, base_bits=bits),
+                         "meta": {"budget_gb": args.budget, **meta,
+                                  "predicted_gb": round(allocator.size_gb(allocation), 4),
+                                  "predicted_cost": allocator.predicted_cost(allocation),
+                                  "predicted_reference_kl": reference.predicted_cost(allocation)}}
+            elif method in MIXED_METHODS:
+                from src.adaptive.allocation import parse_assignments
+                if not getattr(args, "name", None):
+                    raise ValueError(f"--name (with --assign) or --budget is required for --method {method}")
+                extra = {"name": args.name, "assignments": parse_assignments(args.assign)}
+
             # Create quantizer
             quantizer = QuantizerFactory.create(
                 method=method,
@@ -57,6 +88,7 @@ def run(args):
                 group_size=args.group_size,
                 zero_point=not args.no_zero_point,
                 calib_samples=args.calib_samples,
+                **extra,
             )
 
             # Check if already quantized
